@@ -1,0 +1,21 @@
+# Configurações Gerais do FluxoSP
+
+project:
+  name: "FluxoSP"
+  city: "São Paulo, Brazil"
+  ibge_code: 3550308
+  timezone: "America/Sao_Paulo"
+
+h3_grid:
+  resolution: 8  # Raio médio ~461m (ideal para corredores e bairros)
+  fallback_resolution: 9  # Raio médio ~174m (para interseções específicas)
+
+api_sptrans:
+  base_url: "https://api.olhovivo.sptrans.com.br/v2.1"
+  poll_interval_seconds: 180  # 3 minutos entre coletas de frota
+  timeout_seconds: 20
+
+paths:
+  raw_data: "data/raw"
+  processed_data: "data/processed"
+  external_data: "data/external"
