@@ -1,0 +1,10 @@
+[Unit]
+Description=FluxoSP - Sync horário de snapshots SPTrans para Google Drive
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/fluxosp/sync_gdrive.sh
+MemoryMax=192M
+Nice=15

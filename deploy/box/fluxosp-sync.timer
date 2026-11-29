@@ -1,0 +1,10 @@
+[Unit]
+Description=FluxoSP - Dispara sync horário para Google Drive (aos 05 min de cada hora)
+
+[Timer]
+OnCalendar=*:05:00
+Persistent=true
+Unit=fluxosp-sync.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=FluxoSP - Coletor leve SPTrans Olho Vivo
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/opt/fluxosp/.env
+ExecStart=/usr/bin/python3 /opt/fluxosp/sptrans_collector.py
+Restart=always
+RestartSec=15
+MemoryMax=128M
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
