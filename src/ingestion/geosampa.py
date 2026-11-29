@@ -56,9 +56,12 @@ LAYERS_CONFIG = {
 }
 
 
+DEFAULT_OUTPUT_DIR = ROOT_DIR / "data" / "external" / "geosampa"
+
+
 def download_geosampa_layer(
     layer_key: str,
-    output_dir: str = "data/external/geosampa",
+    output_dir: Optional[Path | str] = None,
     target_crs: str = "EPSG:4326"
 ) -> Optional[Path]:
     """
@@ -68,7 +71,7 @@ def download_geosampa_layer(
         raise ValueError(f"Camada '{layer_key}' desconhecida. Opções: {list(LAYERS_CONFIG.keys())}")
 
     cfg = LAYERS_CONFIG[layer_key]
-    out_dir = Path(output_dir)
+    out_dir = Path(output_dir) if output_dir is not None else DEFAULT_OUTPUT_DIR
     out_dir.mkdir(parents=True, exist_ok=True)
     out_file = out_dir / cfg["output_name"]
 
@@ -92,7 +95,7 @@ def download_geosampa_layer(
         return None
 
 
-def download_all_geosampa_layers(output_dir: str = "data/external/geosampa"):
+def download_all_geosampa_layers(output_dir: Optional[Path | str] = None):
     """Baixa todas as camadas essenciais do GeoSampa configuradas."""
     logger.info("Iniciando download de todas as camadas do GeoSampa para o FluxoSP...")
     for key in LAYERS_CONFIG:

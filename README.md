@@ -27,6 +27,8 @@
 | **Sinistros & Choques**   | **Infosiga-SP (Detran-SP)**  | CSV / Dados Abertos SP    | Microdados de ocorrências, modais envolvidos (motos/pedestres) e severidade      |
 | **Perturbações Exógenas** | **CGE-SP & INMET**           | CSV / BDMEP               | Pluviometria horária, pontos de alagamento ativos e calendário de rodízio da CET |
 
+> **Nota sobre o Infosiga-SP:** Até **2018**, a base registra apenas sinistros **fatais** (~700–1.000/ano na capital); **não fatais e notificações** passam a constar somente a partir de **2019** (~44 mil/ano). Além disso, em **2025** (~44%) e **2026** (~26%) há proporção elevada de registros sem coordenadas GPS no CSV bruto. Para séries longas (2015–2026), filtre `tipo_registro == "SINISTRO FATAL"`; para análises gerais com não fatais, utilize **2019 em diante**.
+
 ---
 
 ## 📁 Estrutura do Repositório
