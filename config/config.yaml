@@ -10,7 +10,37 @@ h3_grid:
   resolution: 8  # Raio médio ~461m (ideal para corredores e bairros)
   fallback_resolution: 9  # Raio médio ~174m (para interseções específicas)
 
+time_window:
+  start_year: 2019
+  end_year: 2023
+  interval_minutes: 30
+  covid_break_years: [2020, 2021]
+
+forecast_horizons_minutes: [30, 60]
+
+# Alvo primário: CET Lentidão por Trechos (série pública Monitrans encerrada em dez/2023).
+# Mede extensão geral de congestionamento (em metros) nos corredores viários monitorados.
+cet:
+  dataset: "lentidao_por_trechos"
+  target_metric: "extensao_congestionamento_metros"
+  interval_minutes: 30
+  start_year: 2019
+  end_year: 2023
+  raw_subdir: "cet"
+  processed_file: "cet_lentidao_trechos_sp.parquet"
+
+# Alagamentos históricos (2019–2023) via CGE-SP.
+# Nota: pontos_alagamento.geojson do GeoSampa contém apenas ocorrências de 2026
+# e NÃO deve ser unido estaticamente ao treino 2019–2023 (risco de vazamento temporal).
+cgesp:
+  start_year: 2019
+  end_year: 2023
+  raw_subdir: "cgesp"
+  processed_file: "cgesp_alagamentos_sp.parquet"
+
+# Módulo opcional apenas para consulta/teste pontual da API em tempo real (sem histórico).
 api_sptrans:
+  optional: true
   base_url: "https://api.olhovivo.sptrans.com.br/v2.1"
   poll_interval_seconds: 180  # 3 minutos entre coletas de frota
   timeout_seconds: 20
