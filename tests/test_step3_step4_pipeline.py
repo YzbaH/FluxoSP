@@ -133,6 +133,9 @@ class TestStep3Step4ArtifactsAndNotebooks(unittest.TestCase):
             PROJECT_ROOT / "reports/step4/choques_alagamento_pareado.csv",
             PROJECT_ROOT / "reports/step4/choques_infosiga.csv",
             PROJECT_ROOT / "reports/step4/choques_chuva_onibus.csv",
+            PROJECT_ROOT / "reports/step4/piloto_desvio_alagamento.csv",
+            PROJECT_ROOT / "reports/step4/piloto_meia_vida_choques.csv",
+            PROJECT_ROOT / "reports/step4/piloto_deriva_pesos.csv",
         ]
         for path in expected:
             self.assertTrue(path.exists(), f"Missing artifact: {path}")
@@ -158,6 +161,7 @@ class TestStep3Step4ArtifactsAndNotebooks(unittest.TestCase):
             "fig_06_estudo_choques",
             "fig_07_chuva_faixas_onibus",
             "fig_08_mapa_corredores_sp",
+            "fig_09_piloto_pesquisa",
         ]
         for stem in expected_stems:
             for ext in (".png", ".pdf"):

@@ -109,7 +109,7 @@ md("""**Veredito H1 revisada: confirmada a partir de `t+60`.**
 - O **LGBM Residual L1** (que prevê a *variação* `y - t0`) é o melhor modelo em todos os horizontes:
   - Em `t+30`, empata com a persistência (`0,2021` vs `0,2019`; `Recall@10`: `0,8855` vs `0,8849`).
   - Em `t+60`, **supera a persistência** (`0,3747` vs `0,3862`, −3,0%).
-  - Em `t+90`, a vantagem sobe para −7,2% (`0,5132` vs `0,5533`).
+  - Em `t+90`, a vantagem sobe para −7,3% (`0,5132` vs `0,5533`).
   - Em `t+120`, chega a **−11,4%** (`0,6275` vs `0,7080`, e `Recall@10` de `0,706` vs `0,672`).
 - Retirar os anos de COVID (2020–2021) do treino não trouxe ganho consistente: piorou em `t+60` (`0,412` vs `0,402`) e melhorou muito pouco em `t+120` (`0,648` vs `0,652`).
 - O modelo em 2 etapas empatou com o L1 em WAPE, mas perdeu bastante em `Recall@10` nos horizontes longos porque zera corredores abaixo do limiar.""")
@@ -256,10 +256,18 @@ ax[1].set_ylabel('Excesso de lentidão (m acima do normal)')
 ax[1].set_xticks([0, 30, 60, 90, 120]); ax[1].legend(fontsize=8)
 save('04_07_estudo_choques')""")
 
-code("""# Chuva forte x corredores com faixa de onibus ativa (densidade m/km)
-resumo_co = ch_co.groupby(['is_heavy_rain', 'has_active_bus_corridor'])[
-    ['lentidao_media_m', 'densidade_media_m_km', 'taxa_lentidao']].mean()
-print('Média horária (dias úteis 6h–20h):')
+code("""# Chuva forte x corredores com faixa de onibus ativa (densidade m/km, media ponderada por n)
+def _wavg(g):
+    w = g['n'].to_numpy()
+    return pd.Series({
+        'lentidao_media_m': np.average(g['lentidao_media_m'], weights=w),
+        'densidade_media_m_km': np.average(g['densidade_media_m_km'], weights=w),
+        'taxa_lentidao': np.average(g['taxa_lentidao'], weights=w),
+        'n_total': int(w.sum()),
+    })
+
+resumo_co = ch_co.groupby(['is_heavy_rain', 'has_active_bus_corridor']).apply(_wavg, include_groups=False)
+print('Média ponderada por n (dias úteis 6h–20h):')
 display(resumo_co.round(2))
 
 fig, ax = plt.subplots(1, 2, figsize=(12, 3.8), sharey=True)
@@ -291,9 +299,9 @@ save('04_09_alagamento_pareado')""")
 
 md("""**Leitura dos choques.**
 - **Alagamentos (CGE-SP):** são os choques mais fortes da cidade. Nos episódios *transitáveis* (`n=744`), o excesso vai de **`+452 m` (`−60 min`) a `+963 m` (`+60 min`)**, arrastando os **vizinhos** junto (`+179 m → +394 m` em `+120 min`). Nos *intransitáveis* (`n=368`), vai de `+183 m` a **`+622 m`** (`+90 min`).
-- **Mesmo após parear os 38 corredores com ambos os tipos**, o padrão se mantém: *transitável* (`n=708`) vai de `+476 m` a **`+1.006 m`** (`+60 min`), e *intransitável* (`n=363`) vai de `+186 m` a **`+627 m`** (`+90 min`). Ou seja, a diferença **não é apenas seleção de corredores diferentes** — os episódios transitáveis já começam muito mais carregados antes da marcação (`−60 min`), possivelmente por horário, intensidade ou desvio de fluxo em trechos intransitáveis.
-- **Sinistros (Infosiga):** efeito médio pequeno, mas muito nítido: **`+56 a +64 m`** acima do normal em acidentes *com vítima* (pico em `+30 min`), **`+31 a +36 m`** em *notificações sem vítima*, e **`−11 a −15 m`** quando não há sinistro. Como o peso no modelo global ficou `< 0,3%`, o impacto aparece claramente na média condicional mesmo sendo sutil para prever cada slot isolado.
-- **Chuva forte × corredores de ônibus:** em chuva forte, a densidade de lentidão (m/km) sobe **+35%** nos corredores sem faixa exclusiva (`31,3 → 42,1 m/km`) e **+51%** nos corredores com faixa ativa (`22,2 → 33,5 m/km`). Os corredores com faixa têm menos lentidão absoluta por km, mas isso é correlação — eles também têm perfil viário diferente das grandes marginais.""")
+- **Mesmo após parear os 38 corredores com ambos os tipos**, o padrão se mantém: *transitável* (`n=708`) vai de `+475 m` a **`+1.006 m`** (`+60 min`), e *intransitável* (`n=363`) vai de `+186 m` a **`+627 m`** (`+90 min`). Ou seja, a diferença **não é apenas seleção de corredores diferentes** — os episódios transitáveis já começam muito mais carregados antes da marcação (`−60 min`), possivelmente por horário, intensidade ou desvio de fluxo em trechos intransitáveis.
+- **Sinistros (Infosiga):** efeito médio pequeno, mas muito nítido entre `0` e `+120 min`: **`+51 a +64 m`** acima do normal em acidentes *com vítima* (pico em `+30 min`), **`+23 a +36 m`** em *notificações sem vítima*, e **`−11 a −15 m`** quando não há sinistro. Como o peso no modelo global ficou `< 0,3%`, o impacto aparece claramente na média condicional mesmo sendo sutil para prever cada intervalo isolado.
+- **Chuva forte × corredores de ônibus:** ponderando cada hora pelo número real de observações (`n`), a densidade de lentidão (m/km) sobe **+29,2%** nos corredores sem faixa exclusiva (`31,3 → 40,4 m/km`) e **+23,6%** nos corredores com faixa ativa (`22,3 → 27,5 m/km`). Uma média simples entre horas inverteria essa relação (`+35%` vs `+51%`) por dar o mesmo peso a horas da manhã com poucos registros de chuva forte. Os corredores com faixa têm menos lentidão absoluta por km, mas isso é correlação — eles também têm perfil viário diferente das grandes marginais.""")
 
 md("""## 6. Limitações e vieses conhecidos
 
@@ -309,10 +317,10 @@ md("""## 6. Limitações e vieses conhecidos
 md("""## Síntese final (o que funcionou e o que não funcionou)
 
 1. **Por que o Passo 3 decepcionou:** a série da CET é uma "escada" (85% de repetição exata em `t+30` quando `t0 > 0`) e tem ~90% de zeros. Usar perda L2 e avaliar sobre a madrugada toda inflou artificialmente a persistência e mascarou a calibração do CQR.
-2. **H1 confirmada em horizontes úteis (`t+60` a `t+120`):** `LGBM Residual L1` bate a persistência em **−3,0%** (`t+60`), **−7,2%** (`t+90`) e **−11,4%** (`t+120`), com ganhos consistentes em `Recall@10`. Em `t+30`, empata.
+2. **H1 confirmada em horizontes úteis (`t+60` a `t+120`):** `LGBM Residual L1` bate a persistência em **−3,0%** (`t+60`), **−7,3%** (`t+90`) e **−11,4%** (`t+120`), com ganhos consistentes em `Recall@10`. Em `t+30`, empata.
 3. **H2 parcialmente confirmada em eventos:** ao prever *início de lentidão* e *escalada (+1 km)*, os vizinhos dão ganho consistente de **+2,5% a +4,3%** no PR-AUC em `t+120`. O modelo linear de grafo (`Graph-VAR` 1-hop + 2-hop) não superou o `AR-Linear` nem a persistência, indicando que o efeito espacial é não linear.
 4. **H3 parcialmente confirmada em `t+30`:** condicionando a `t0 > 0`, os quantis sem calibrar já entregam **89,7–90,8%** nos dois regimes (tanto na calibração semestral quanto na anual com verão), porque o próprio modelo alarga a banda em chuva forte; em `t+60`, ainda sobra sobrecobertura (`94,7–95,1%`).
-5. **Choques reais existem e são mensuráveis:** alagamentos adicionam até **~630–1.006 m** acima do normal mesmo nos 38 corredores pareados (e transbordam para vizinhos), sinistros com vítima somam **~+60 m** (o dobro de notificações sem vítima) e chuva forte eleva a densidade de lentidão em **35–51%**.""")
+5. **Choques reais existem e são mensuráveis:** alagamentos adicionam até **~627–1.006 m** acima do normal mesmo nos 38 corredores pareados (e transbordam para vizinhos), sinistros com vítima somam **+51 a +64 m** entre `0` e `+120 min` (bem acima das notificações sem vítima, `+23 a +36 m`) e chuva forte eleva a densidade ponderada de lentidão em **+29,2%** sem faixa exclusiva e **+23,6%** com faixa ativa.""")
 
 nb.cells = C
 nb.metadata.kernelspec = {"name": "python3", "display_name": "Python 3", "language": "python"}

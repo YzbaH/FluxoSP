@@ -13,7 +13,7 @@ md("""# 03 — Modelagem e avaliação (H1, H2, H3)
 
 Alvo: congestionamento (metros de lentidão, CET) de cada corredor, daqui a 30 e 60 minutos.
 Divisão no tempo: **treino** 2019–03/2022 · **validação** 04–06/2022 · **calibração do intervalo** 07–12/2022 · **teste** 2023 (nunca usado para ajustar nada).
-Dias em que a CET ficou sem dados (36 dias úteis) ficam fora do treino e do teste principal.""")
+Dias sem dados da CET (`meta_is_cet_outage_day`: 40 dias úteis, incluindo 17 feriados) ficam fora do treino e do teste principal.""")
 code("""import numpy as np, pandas as pd, matplotlib.pyplot as plt, seaborn as sns, polars as pl
 from pathlib import Path
 from src.utils.metrics import wape, recall_at_top_k

@@ -1,0 +1,277 @@
+\documentclass{article}
+
+\usepackage[preprint]{neurips}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[portuguese]{babel}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{booktabs}
+\usepackage{amsmath,amsfonts}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xcolor}
+
+\addto\captionsportuguese{\renewcommand{\abstractname}{Resumo}}
+\makeatletter
+\renewcommand{\@noticestring}{}
+\makeatother
+
+\graphicspath{{../reports/figures/paper/}}
+
+\title{Previsão de congestionamento em séries operacionais discretizadas: evidências de São Paulo (2019 a 2023)}
+
+\author{%
+  Miguel Absy \\
+  \texttt{@YzbaH}
+  \And
+  Marcos Akira Ogasawara \\
+  \texttt{@maogasa}
+  \And
+  Thiago Baisch \\
+  \texttt{@thiagobaisch}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Avaliamos modelos de aprendizado de máquina e calibração conforme em uma série pública de congestionamento da cidade de São Paulo (2019 a 2023) marcada por zeros frequentes e registros repetidos em degraus. Séries operacionais desse tipo confundem métricas agregadas e penalizam regressores quadráticos comuns, o que torna difícil saber quando um modelo realmente supera a simples repetição do valor atual. Para lidar com esse formato, combinamos cinco bases abertas em um painel estritamente causal com 5,26 milhões de registros, treinamos modelos LightGBM em perda absoluta sobre o resíduo temporal com decaimento de peso, testamos a utilidade do grafo de corredores na previsão de eventos e calibramos intervalos de 90\% condicionados ao trânsito ativo. No teste de 2023, o modelo residual com decaimento de meia-vida de um ano reduz o erro WAPE em relação à persistência em 4,7\% em 60 minutos, 8,1\% em 90 minutos e 13,2\% em 120 minutos. Na classificação de eventos de 120 minutos, variáveis de vizinhos elevam o PR-AUC em até 4,3\%, enquanto alagamentos intransitáveis nos 38 corredores com registros de ambos os tipos de alagamento elevam a razão de lentidão entre vizinhos e corredor afetado de 0,04 antes do evento para 0,57 duas horas depois.
+\end{abstract}
+
+\section{Introdução}
+
+A maioria dos trabalhos de previsão de tráfego parte de sensores contínuos de velocidade ou fluxo instalados em rodovias \citep{li2018dcrnn,yu2018stgcn}. Dados públicos de operação urbana raramente têm essa regularidade. Em São Paulo, a série histórica de lentidão por trechos da Companhia de Engenharia de Tráfego (CET) registra a extensão de congestionamento em metros a cada 30 minutos quando um trecho entra em estado lento. No restante do tempo, o valor registrado é zero. Quando há lentidão, o comprimento do trecho costuma permanecer congelado por vários intervalos seguidos até nova atualização operacional.
+
+Essa estrutura gera um problema prático de avaliação. Em 2023, 90,5\% dos pares corredor-horário do painel completo têm lentidão igual a zero. Mesmo filtrando dias úteis entre 6h e 20h com lentidão já ativa ($t_0 > 0$), o valor exato ao metro se repete em 85,2\% dos casos 30 minutos depois, 73,0\% em 60 minutos, 62,8\% em 90 minutos e 54,3\% em 120 minutos. Nessa condição, um modelo LightGBM treinado com erro quadrático médio (L2) erra mais do que a persistência ($y = t_0$), e um intervalo de previsão avaliado sobre todo o painel atinge 98,5\% de cobertura por acertar os zeros.
+
+Este trabalho testa três hipóteses sobre o ano de 2023 sem vazamento temporal: se o histórico recente e os choques exógenos superam referências simples (H1), se relações direcionadas entre corredores vizinhos ajudam a antecipar congestionamentos (H2) e se a calibração conforme por regime climático mantém a cobertura de 90\% em tempo seco e em chuva forte (H3). Também medimos o excesso de lentidão e o tempo de recuperação após alagamentos, sinistros e chuva forte.
+
+Nossas contribuições são três:
+\begin{itemize}
+  \item Diagnóstico do efeito "escada" na série da CET e demonstração de que trocar a perda L2 por L1 sobre o resíduo temporal ($y - t_0$), somada a pesos com decaimento exponencial, inverte a comparação contra a persistência entre $t{+}60$ e $t{+}120$ minutos.
+  \item Ablação espacial mostrando que o ganho dos corredores vizinhos desaparece em um modelo linear de difusão (Graph-VAR), mas aparece de forma consistente na classificação não linear de início de lentidão e escalada acima de 1 km.
+  \item Análise pareada de alagamentos nos mesmos 38 corredores, indicando crescimento desproporcional da lentidão em vias vizinhas quando o trecho afetado fica intransitável, junto de estimativas de meia-vida pós-choque até 240 minutos.
+\end{itemize}
+
+\section{Dados e construção do painel}
+
+O pipeline reúne cinco fontes públicas no recorte de 2019 a 2023 (Figura~\ref{fig:arquitetura}). Como a série pública Monitrans da CET foi encerrada em dezembro de 2023, esse mês define o limite superior do estudo.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig_01_arquitetura.png}
+  \caption{Arquitetura do pipeline FluxoSP, da coleta das cinco bases abertas (2019 a 2023) até a avaliação cronológica no teste de 2023 e o estudo de choques.}
+  \label{fig:arquitetura}
+\end{figure}
+
+As fontes integradas são:
+\begin{itemize}
+  \item CET Lentidão por Trechos (2019 a 2023, intervalos de 30 minutos): alvo primário, medido em metros de tráfego geral. Os 60 corredores com maior volume entre 2019 e 2022 foram selecionados sem consultar 2023; eles concentram 91,4\% do volume do período de treino e 90,9\% do volume de 2023.
+  \item Infosiga-SP (Detran-SP): sinistros georreferenciados com separação entre ocorrências com vítima (fatal ou não fatal) e notificações simples. Registros sem hora informada recebem a marcação \texttt{hora\_ausente} em vez de serem imputados para meia-noite.
+  \item INMET (BDMEP): dados horários das duas estações automáticas da capital, A701 (Mirante de Santana) e A771 (Interlagos), convertidos para o fuso de São Paulo e consolidados nas duplicidades do horário de verão. Definimos chuva forte quando a precipitação horária máxima da cidade atinge ao menos 5 mm ou o acumulado de 3 horas atinge 10 mm (2,9\% dos intervalos).
+  \item CGE-SP: 4.310 registros históricos de alagamento entre 2019 e 2023, separados em transitáveis e intransitáveis. Do total, 1.449 eventos mapearam diretamente para os 60 corredores monitorados.
+  \item GeoSampa: classificação viária funcional da CET (210.754 segmentos obtidos via paginação WFS 2.0.0) e camada de corredores de ônibus filtrada para trechos em operação.
+\end{itemize}
+
+O painel consolidado tem 5.258.880 linhas e 69 colunas (60 corredores ao longo de 87.648 intervalos de 30 minutos), com 64 variáveis explicativas, 2 chaves, 2 alvos ($t{+}30$ e $t{+}60$) e 1 coluna de metadado (\texttt{meta\_is\_cet\_outage\_day}). Essa coluna marca 40 dias úteis sem registro da CET (23 dias úteis comuns, como falhas de sistema em março de 2019 e o bloqueio inicial de 2020, e 17 feriados; sendo 7 dias em 2023) e nunca entra como entrada de nenhum modelo. A camada \texttt{pontos\_alagamento.geojson} do GeoSampa foi descartada do treino porque contém ocorrências de 2026. Também removemos a variável \texttt{year} dos experimentos principais para reduzir sobreajuste ao regime pandêmico.
+
+O grafo direcionado conecta corredores com interseção ou paralelismo viário por meio de 498 arestas de 1 salto (59 corredores conectados e um isolado, Raposo Tavares interior/capital) e 1.628 arestas de 2 saltos. A Figura~\ref{fig:mapa} mostra a distribuição espacial da densidade média de lentidão em 2023 (metros por km de corredor) e a sobreposição dos 24 corredores que têm faixa exclusiva de ônibus ativa.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\linewidth]{fig_08_mapa_corredores_sp.pdf}
+  \caption{Os 60 corredores monitorados em projeção métrica SIRGAS 2000 / UTM 23S (EPSG:31983). Esquerda: densidade média de lentidão em 2023 (dias úteis, 6h a 20h). Direita: 24 corredores com faixa exclusiva ativa de ônibus (coral) e 36 sem faixa (cinza).}
+  \label{fig:mapa}
+\end{figure}
+
+A Figura~\ref{fig:escada} resume a evolução temporal entre 2019 e 2023 e o efeito "escada". Considerando todos os dias do painel (incluindo os 40 dias zerados de \texttt{meta\_is\_cet\_outage\_day}), a média diária por corredor cai de 371 m em 2019 para 150 m em 2020 e 130 m em 2021, voltando para 183 m em 2022 e 195 m em 2023 (sem esses 40 dias: 377, 158, 132, 185 e 199 m, respectivamente). Em paralelo, a taxa de repetição exata nos intervalos com lentidão ativa sobe de 76,5\% em 2019 para 85,0\% em 2023.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\linewidth]{fig_02_serie_e_escada.pdf}
+  \caption{Série temporal da média móvel semanal de lentidão nos 60 corredores (2019 a 2023) e diagnóstico do efeito "escada" em 2023 (dias úteis, 6h a 20h). O erro WAPE da persistência cresce de 0,20 em $t{+}30$ para 0,71 em $t{+}120$ conforme a repetição exata cai de 85\% para 54\%.}
+  \label{fig:escada}
+\end{figure}
+
+\section{Metodologia}
+
+\subsection{Protocolo temporal e métricas}
+
+A validação segue ordem cronológica estrita, exigindo que a origem $t$ e o alvo $t{+}h$ pertençam à mesma partição para evitar vazamento nas fronteiras. Na divisão principal, o ajuste usa janeiro de 2019 a março de 2022, a parada antecipada usa abril a junho de 2022, a calibração conforme semestral usa julho a dezembro de 2022 e o teste usa o ano inteiro de 2023. Na checagem sazonal de H3 (calibração anual), deslocamos o ajuste para janeiro de 2019 a setembro de 2021, a validação para outubro a dezembro de 2021 e a calibração para todo o ano de 2022 (incluindo as chuvas de verão de janeiro a março). Os 40 dias úteis marcados em \texttt{meta\_is\_cet\_outage\_day} (23 dias úteis comuns e 17 feriados) ficam fora de todas as etapas de ajuste e teste principal.
+
+Os experimentos principais avaliam o recorte ativo de dias úteis entre 6h e 20h (2.275.200 linhas em todo o período; 455.400 linhas no teste de 2023), removendo madrugadas e fins de semana. Na regressão medimos WAPE ($\sum |y_i - \hat{y}_i| / \sum |y_i|$), MAE e Recall@Top-10 corredores críticos por intervalo. Na classificação de eventos medimos PR-AUC, ROC-AUC e Recall@Top-5\%. Nos intervalos de previsão medimos cobertura empírica (faixa alvo de 88\% a 92\% para nível nominal de 90\%) e largura média em metros.
+
+\subsection{Modelos de regressão e deriva temporal}
+
+Para H1 e extensão de horizontes ($h \in \{30, 60, 90, 120\}$ minutos), comparamos oito configurações:
+\begin{enumerate}
+  \item Sazonalidade histórica móvel: média causal do mesmo corredor, dia da semana e faixa de 30 minutos nas 8 semanas anteriores.
+  \item Persistência: repete o valor atual ($\hat{y}_{t+h} = y_t$).
+  \item LightGBM \citep{ke2017lightgbm} com perda quadrática (L2) sobre o nível bruto $y_{t+h}$, reproduzindo a linha de base inicial.
+  \item LightGBM com perda absoluta (L1) sobre o nível bruto, alinhada ao WAPE.
+  \item LightGBM Residual L1: prevê o incremento $\Delta_{t+h} = y_{t+h} - y_t$ em perda L1 e reconstrói $\hat{y}_{t+h} = \max(0, y_t + \hat{\Delta}_{t+h})$.
+  \item LightGBM em 2 etapas: combina um classificador binário $P(y_{t+h} > 0)$ com um regressor L1 treinado em valores positivos, usando limiar $\tau$ escolhido na validação.
+  \item Graph-VAR linear na CPU: regressão Ridge sobre $\Delta_{t+h}$ combinando defasagens próprias e difusão matricial normalizada de 1 salto ($Y A^\top$) e 2 saltos ($Y (A^2)^\top$), comparada a um modelo AR-Linear sem grafo.
+  \item LightGBM Residual L1 com pesos temporais exponenciais $w_i \propto \exp(-\ln(2)\cdot \text{idade}_i / T_{1/2})$, normalizados para média 1 no treino, com meias-vidas $T_{1/2} \in \{1, 2\}$ anos.
+\end{enumerate}
+
+Nos experimentos principais e no piloto de deriva temporal, todos os modelos LightGBM usam taxa de aprendizado 0,05, 63 folhas, mínimo de 100 amostras por folha, frações de atributos e amostragem de 0,8, regularização L2 de 1,0, até 500 árvores e parada antecipada com paciência de 35 rodadas (semente 42, subamostragem de passo 2 no treino de regressão). A avaliação inicial de diagnóstico (Seção~4.1) mantém a coluna \texttt{year} e usa mínimo de 200 amostras por folha, até 600 árvores e paciência de 40 rodadas.
+
+\subsection{Eventos, calibração conforme e estudo de choques}
+
+Para testar H2 em cenários onde a persistência falha por definição, formulamos duas tarefas binárias em $h \in \{30, 60, 120\}$ minutos: início de lentidão (\emph{onset}, prever $y_{t+h} > 0$ dado $y_t = 0$) e escalada severa (prever $y_{t+h} - y_t \ge 1.000$ m). Avaliamos quatro subconjuntos de variáveis para isolar o sinal dos vizinhos da média geral da cidade: local sem média da cidade, grafo sem média da cidade, local completo e grafo completo.
+
+Para H3, aplicamos regressão quantílica \citep{koenker1978quantiles} nos níveis 0,05 e 0,95 seguida de calibração conforme (CQR) \citep{romano2019cqr,angelopoulos2023conformal} condicionada ao trânsito ativo ($t_0 > 0$). O ajuste $\hat{q}$ corresponde ao quantil finito $\lceil (n+1)(1-\alpha) \rceil / n$ dos escores $s_i = \max(\hat{q}_{0,05}(x_i) - y_i, y_i - \hat{q}_{0,95}(x_i))$ na partição de calibração, calculado de modo global e de modo separado (Mondrian) para tempo seco e chuva forte.
+
+No estudo de choques (2019 a 2023, dias úteis entre 6h e 20h), descontamos a média do mesmo corredor, dia da semana, hora e período pandêmico para obter o excesso de lentidão em metros acima do normal. Nos alagamentos do CGE-SP, restringimos a comparação aos 38 corredores que tiveram tanto episódios transitáveis ($n=708$) quanto intransitáveis ($n=363$). Para medir desvio de fila, calculamos o salto líquido em relação a 60 minutos antes do início ($\Delta \text{excesso}_{t} = \text{excesso}_t - \text{excesso}_{-60}$) e a razão entre vizinhos e corredor afetado. Para estimar a meia-vida pós-choque, estendemos a janela até $+240$ minutos e interpolamos o tempo após o pico até que o excesso caia abaixo de 50\% do máximo.
+
+\section{Resultados}
+
+\subsection{Diagnóstico inicial}
+
+Na primeira avaliação sobre o painel completo de 2023 (incluindo madrugadas e fins de semana), o LightGBM L2 superou com folga a sazonalidade histórica (WAPE 0,341 contra 1,039 em $t{+}30$, e 0,580 contra 1,039 em $t{+}60$). Mesmo assim, perdeu para a simples persistência (0,201 em $t{+}30$ e 0,384 em $t{+}60$). Adicionar vizinhos quase não alterou o erro (0,343 em $t{+}30$ e 0,579 em $t{+}60$), e a cobertura do intervalo de 90\% ficou estacionada em 98,5\% com ajuste $\hat{q} = 0$ nos dois regimes.
+
+Dois fatores explicam esse resultado. Em primeiro lugar, a perda quadrática sobre uma série com 90\% de zeros induz pequenos chutes positivos (média de 27 m em intervalos iguais a zero em $t{+}30$) que degradam o WAPE. Em segundo lugar, quando olhamos os casos de início do zero ($t_0 = 0, y > 0$), a cobertura do modelo anterior cai para 19,9\% em $t{+}30$ e 39,2\% em $t{+}60$.
+
+\subsection{H1: regressão corrigida e deriva temporal}
+
+A Tabela~\ref{tab:reg} reúne os resultados no recorte ativo de dias úteis (6h a 20h) em 2023. Trocar a perda L2 por L1 reduz o WAPE entre 36\% e 40\% conforme o horizonte (por exemplo, de 0,664 para 0,402 em $t{+}60$, e de 1,018 para 0,652 em $t{+}120$). O LightGBM Residual L1 supera todos os outros modelos sem ponderação, empatando com a persistência em $t{+}30$ e abrindo vantagem crescente em $t{+}60$ ($-3{,}0\%$), $t{+}90$ ($-7{,}3\%$) e $t{+}120$ ($-11{,}4\%$). A Figura~\ref{fig:h1} apresenta as curvas de WAPE e Recall@Top-10.
+
+\begin{table}[t]
+  \centering
+  \caption{Desempenho em 2023 (dias úteis, 6h a 20h) para regressão de lentidão. Em negrito, o menor WAPE em cada horizonte (em $t{+}30$, peso de 2 anos atinge 0,2016 contra 0,2018 de peso de 1 ano, 0,2019 da persistência e 0,2021 do residual uniforme).}
+  \label{tab:reg}
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lcccccccc}
+    \toprule
+    & \multicolumn{2}{c}{$t{+}30$} & \multicolumn{2}{c}{$t{+}60$} & \multicolumn{2}{c}{$t{+}90$} & \multicolumn{2}{c}{$t{+}120$} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5} \cmidrule(lr){6-7} \cmidrule(lr){8-9}
+    Modelo & WAPE & R@10 & WAPE & R@10 & WAPE & R@10 & WAPE & R@10 \\
+    \midrule
+    Sazonal histórica & 0,972 & 0,617 & 0,972 & 0,616 & 0,972 & 0,615 & 0,974 & 0,613 \\
+    Persistência ($t_0$) & 0,202 & 0,885 & 0,386 & 0,793 & 0,553 & 0,723 & 0,708 & 0,672 \\
+    LGBM L2 (bruto) & 0,348 & 0,870 & 0,664 & 0,780 & 0,864 & 0,709 & 1,018 & 0,671 \\
+    LGBM L1 (direto) & 0,220 & 0,883 & 0,402 & 0,804 & 0,539 & 0,729 & 0,652 & 0,692 \\
+    LGBM 2 etapas & 0,210 & 0,879 & 0,408 & 0,734 & 0,543 & 0,654 & 0,656 & 0,602 \\
+    Graph-VAR (1 e 2 saltos) & 0,217 & 0,884 & 0,405 & 0,792 & 0,563 & 0,721 & 0,709 & 0,672 \\
+    LGBM Residual L1 (uniforme) & 0,202 & 0,885 & 0,375 & 0,806 & 0,513 & 0,745 & 0,627 & 0,706 \\
+    LGBM Residual L1 (peso 2 anos) & \textbf{0,202} & 0,885 & 0,373 & 0,805 & 0,514 & 0,746 & 0,621 & 0,703 \\
+    LGBM Residual L1 (peso 1 ano) & 0,202 & 0,884 & \textbf{0,368} & 0,807 & \textbf{0,509} & 0,750 & \textbf{0,615} & 0,704 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+O modelo em 2 etapas perde precisão de ranqueamento em horizontes maiores (Recall@10 cai para 0,602 em $t{+}120$) porque zera previsões abaixo do limiar $\tau$. Remover 2020 e 2021 do treino L1 direto piorou $t{+}60$ (0,412 contra 0,402) e ajudou pouco em $t{+}120$ (0,648 contra 0,652). A alternativa com decaimento temporal suave preserva todos os anos e reduz o erro em todos os horizontes: com meia-vida de 1 ano, o WAPE cai para 0,368 em $t{+}60$ ($-4{,}7\%$ vs. persistência), 0,509 em $t{+}90$ ($-8{,}1\%$) e 0,615 em $t{+}120$ ($-13{,}2\%$). Com meia-vida de 2 anos, $t{+}30$ chega a 0,2016, ligeiramente abaixo da persistência (0,2019). Como os choques exógenos não tiveram ablação isolada na regressão, o ganho em H1 deve ser atribuído principalmente à combinação de histórico recente, calendário, perda L1, formulação residual e decaimento temporal.
+
+O Graph-VAR linear não superou a persistência em nenhum horizonte e empatou com o AR-Linear sem grafo (0,4047 contra 0,4042 em $t{+}60$), pois a validação selecionou a regularização máxima ($\alpha = 10^8$) em todos os horizontes. Em séries em degraus, uma relação linear sobre o nível dos vizinhos agrega pouco sinal.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig_03_h1_regressao_horizontes.pdf}
+  \caption{Erro WAPE (esquerda) e Recall@Top-10 (direita) por horizonte no teste de 2023 (dias úteis, 6h a 20h). O LGBM Residual L1 supera a persistência a partir de $t{+}60$.}
+  \label{fig:h1}
+\end{figure}
+
+\subsection{H2: previsão de eventos e ablação espacial}
+
+Quando reformulamos o problema para transições onde repetir o valor atual falha completamente, os classificadores atingem boa separação (Tabela~\ref{tab:eventos}). Em $t{+}120$, a previsão de \emph{onset} alcança PR-AUC de 0,377 (6,1 vezes a taxa base de 6,1\%) e ROC-AUC de 0,872; a previsão de escalada de 1 km alcança PR-AUC de 0,358 (8,9 vezes a taxa base de 4,0\%) e ROC-AUC de 0,914, capturando 48,5\% dos eventos no top 5\% dos alertas.
+
+\begin{table}[t]
+  \centering
+  \caption{Ablação espacial em $t{+}120$ (teste 2023, dias úteis 6h a 20h). Em negrito, o maior valor de cada métrica dentro de cada tarefa.}
+  \label{tab:eventos}
+  \small
+  \setlength{\tabcolsep}{5pt}
+  \begin{tabular}{llcccc}
+    \toprule
+    Tarefa (taxa base) & Conjunto de variáveis & PR-AUC & ROC-AUC & R@Top-5\% & Ganho grafo \\
+    \midrule
+    Onset (6,13\%) & Local sem cidade & 0,370 & 0,863 & 0,346 & \\
+    Onset (6,13\%) & Grafo sem cidade & 0,371 & 0,869 & 0,348 & $+0{,}4\%$ \\
+    Onset (6,13\%) & Local com cidade & 0,368 & 0,868 & \textbf{0,359} & \\
+    Onset (6,13\%) & Grafo com cidade & \textbf{0,377} & \textbf{0,872} & 0,355 & $+2{,}5\%$ \\
+    \midrule
+    Escalada +1 km (4,01\%) & Local sem cidade & 0,343 & 0,910 & 0,478 & \\
+    Escalada +1 km (4,01\%) & Grafo sem cidade & \textbf{0,358} & \textbf{0,914} & \textbf{0,485} & $+4{,}3\%$ \\
+    Escalada +1 km (4,01\%) & Local com cidade & 0,345 & 0,911 & 0,478 & \\
+    Escalada +1 km (4,01\%) & Grafo com cidade & 0,349 & 0,913 & 0,480 & $+1{,}2\%$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Os vizinhos melhoram o PR-AUC nos quatro recortes de $t{+}120$, com ganhos maiores na escalada quando a média da cidade não absorve parte do sinal espacial ($+4{,}3\%$ sem cidade contra $+1{,}2\%$ com cidade). Esse ganho cresce com o horizonte: em $t{+}30$, a adição do grafo em \emph{onset} sem cidade reduz levemente o PR-AUC (de 0,175 para 0,170), e em $t{+}60$ os ganhos em \emph{onset} ficam entre $+0{,}4\%$ e $+1{,}1\%$. Na distribuição de ganho do LightGBM para \emph{onset} em $t{+}60$ (Figura~\ref{fig:h2}), calendário (39,0\%), variáveis estáticas do corredor (33,2\%) e histórico próprio (19,6\%) concentram a maior parte do peso. O grupo de vizinhos responde por 6,8\%, enquanto chuva (1,2\%), alagamentos (0,1\%) e sinistros (0,1\%) têm peso baixo no agregado devido à baixa frequência na grade inteira.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\linewidth]{fig_04_h2_eventos_grafo.pdf}
+  \caption{Esquerda: ganho de PR-AUC em $t{+}120$ ao adicionar variáveis dos corredores vizinhos. Direita: participação percentual de cada grupo de variáveis no ganho total do modelo de \emph{onset} ($t{+}60$).}
+  \label{fig:h2}
+\end{figure}
+
+\subsection{H3: calibração de incerteza em trânsito ativo}
+
+Ao condicionar treino, calibração e teste a $t_0 > 0$, a distorção causada pelos 90\% de zeros desaparece (Figura~\ref{fig:h3}). Na janela anual completa de calibração (todo o ano de 2022, com 2.905 registros de chuva forte em $t_0 > 0$), os quantis brutos em $t{+}30$ entregam cobertura de 89,7\% em tempo seco e 90,0\% em chuva forte, ambos dentro da meta de 88\% a 92\%. Na janela semestral (julho a dezembro de 2022), os números ficam próximos: 90,6\% no seco e 90,8\% na chuva forte.
+
+O modelo de quantis já alarga a banda automaticamente quando chove forte: em $t{+}30$, a largura média passa de 2,28 km (seco) para 2,54 km (chuva forte); em $t{+}60$, passa de 3,23 km para 3,81 km. Como resultado, o ajuste conforme $\hat{q}$ em $t{+}30$ é pequeno (4,9 m no seco e 5,0 m na chuva na janela anual), mas ainda eleva a cobertura em cerca de 3,1 pontos percentuais no seco (para 92,8\%) e 2,0 na chuva (para 92,0\%), efeito ligado à massa pontual da série em degraus quando muitos valores permanecem exatamente iguais a $t_0$. Em $t{+}60$, os quantis brutos já chegam sobrecobertos (94,7\% no seco e 95,1\% na chuva), levando $\hat{q} = 0$. Portanto, H3 é atendida parcialmente em $t{+}30$, sem benefício adicional da calibração separada por regime climático nesse recorte.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\linewidth]{fig_05_h3_cqr_regimes.pdf}
+  \caption{Cobertura empírica (esquerda) e largura média do intervalo (direita) para trânsito ativo ($t_0 > 0$) com calibração anual em 2022 e teste em 2023. Em $t{+}60$, os dois pontos coincidem porque $\hat{q} = 0$.}
+  \label{fig:h3}
+\end{figure}
+
+\subsection{Estudo de choques, desvio de fila e meia-vida}
+
+Embora alagamentos e sinistros tenham peso pequeno na importância global do modelo, seu efeito médio condicional é claro quando descontamos a linha de base de cada corredor, dia e hora (Figura~\ref{fig:choques}).
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig_06_estudo_choques.pdf}
+  \caption{Excesso médio de lentidão acima do esperado para o mesmo corredor, dia da semana, hora e período pandêmico (2019 a 2023, dias úteis 6h a 20h). Faixas sombreadas indicam $\pm 1$ erro-padrão.}
+  \label{fig:choques}
+\end{figure}
+
+Nos 38 corredores pareados que registraram tanto alagamentos transitáveis ($n=708$) quanto intransitáveis ($n=363$), os transitáveis atingem excesso maior (+1.006 m em $+60$ min contra +627 m em $+90$ min), mas já começam em patamar muito superior uma hora antes (+475 m contra +186 m). Ao examinar o contexto no início ($t = 0$) e o salto líquido em relação a $-60$ minutos (Figura~\ref{fig:piloto}a), surge um padrão distinto: episódios intransitáveis ocorrem sob chuva 72\% mais forte (10,96 mm/h contra 6,39 mm/h) e com maior concentração no pico da tarde (44,6\% contra 31,8\%). Entre $-60$ e $+60$ minutos, o corredor transitável sobe +531 m e os vizinhos sobem +191 m (razão vizinhos/corredor estável: de 0,42 para 0,39). No intransitável, o corredor sobe +344 m e os vizinhos sobem +283 m (+332 m em $+90$ min), fazendo a razão saltar de 0,04 para 0,55 em $+60$ min e 0,57 em $+120$ min. Entre $+180$ e $+240$ min, a curva de salto líquido ($\Delta$ vs. $-60$ min) dos vizinhos nos casos intransitáveis permanece acima da curva do próprio corredor, comportamento compatível com desvio de tráfego para rotas alternativas.
+
+Em relação à recuperação pós-choque até $+240$ minutos, o alagamento transitável apresenta meia-vida de 156 min após o pico (com 37\% do excesso ainda presente em $+240$ min), e o intransitável apresenta meia-vida de 122 min (41\% em $+240$ min). Para sinistros do Infosiga, o impacto médio é menor em magnitude, mas mais longo: entre 0 e $+120$ min, ocorrências com vítima variam de +51 a +64 m acima do normal (pico de +36 m em $+30$ min considerando apenas o início de cada episódio, com meia-vida superior a 210 min), notificações sem vítima variam de +23 a +36 m (pico de +28 m em $+30$ min no início de cada episódio, meia-vida superior a 210 min) e intervalos sem sinistro ficam entre $-11$ e $-15$ m.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{fig_09_piloto_pesquisa.pdf}
+  \caption{(a) Salto líquido em relação a $-60$ min e recuperação até $+240$ min nos 38 corredores pareados. (b) Variação percentual do WAPE do LGBM Residual L1 em relação à persistência sob três esquemas de peso temporal.}
+  \label{fig:piloto}
+\end{figure}
+
+Por fim, a Figura~\ref{fig:chuva_bus} compara o perfil horário de densidade de lentidão (m/km) em tempo seco e sob chuva forte. Ponderando cada hora pelo número real de observações, a densidade média sobe 29,2\% nos 36 corredores sem faixa exclusiva (de 31,3 para 40,4 m/km) e 23,6\% nos 24 corredores com faixa exclusiva ativa (de 22,3 para 27,5 m/km). Uma média simples entre horas inverteria essa diferença (35\% contra 51\%) por dar o mesmo peso a horas da manhã, quando há bem menos eventos de chuva forte. Os corredores com faixa apresentam menor densidade absoluta, mas essa diferença reflete também perfis viários distintos das grandes marginais.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.98\linewidth]{fig_07_chuva_faixas_onibus.pdf}
+  \caption{Perfil horário médio de densidade de lentidão (m/km) em dias úteis (2019 a 2023) comparando tempo seco e chuva forte em corredores sem e com faixa exclusiva de ônibus ativa.}
+  \label{fig:chuva_bus}
+\end{figure}
+
+\section{Trabalhos relacionados}
+
+A literatura recente de previsão de tráfego concentra-se em redes neurais espaço-temporais sobre grafos, como DCRNN \citep{li2018dcrnn} e STGCN \citep{yu2018stgcn}, avaliadas em sensores de velocidade contínua com amostragem de 5 minutos. Nosso trabalho parte de uma restrição comum em dados abertos municipais: séries operacionais esparsas, em intervalos de 30 minutos e com forte repetição em degraus. Nessa condição, árvores com \emph{gradient boosting} como o LightGBM \citep{ke2017lightgbm} combinam baixo custo em CPU, manuseio direto de variáveis exógenas heterogêneas e adaptação a funções de perda absolutas.
+
+Para quantificação de incerteza, combinamos regressão quantílica \citep{koenker1978quantiles} com predição conforme \citep{romano2019cqr,angelopoulos2023conformal}. Estudos aplicados costumam reportar cobertura marginal agregada; mostramos aqui como a inflação de zeros mascara subcoberturas severas em transições e como o condicionamento a $t_0 > 0$ revela que a calibração anual altera pouco a faixa quando o regressor quantílico já reage à chuva.
+
+\section{Limitações e vieses}
+
+Algumas limitações restringem a interpretação dos resultados. Primeiro, a série da CET mede lentidão de tráfego geral, e não velocidade exclusiva de ônibus; o cruzamento com o GeoSampa identifica onde há faixas em operação. Segundo, o valor zero na base indica ausência de registro operacional de lentidão, o que não garante fluxo totalmente livre. Terceiro, o sistema Monitrans foi encerrado em dezembro de 2023 e apresentou deriva no padrão de atualização entre 2019 e 2023, além da quebra estrutural causada pela pandemia em 2020 e 2021. Quarto, o estudo analisa os 60 corredores mais congestionados, e 34\% dos alagamentos do CGE-SP mapearam diretamente para eles; os achados não se estendem automaticamente a vias secundárias.
+
+No estudo de choques, as estimativas são descritivas e calculadas sobre o período completo de 2019 a 2023, sem identificação causal formal. Alagamentos ocorrem simultaneamente a chuvas intensas, sinistros sofrem causalidade reversa (mais veículos em vias carregadas aumentam a chance de colisão), e corredores com e sem faixa exclusiva têm comprimentos e papéis viários diferentes. No experimento de desvio de fila, a maior chuva nos eventos intransitáveis também pode contribuir para o salto observado nos corredores vizinhos.
+
+\section{Conclusão}
+
+Ao analisar cinco anos de dados públicos de São Paulo com divisão estritamente cronológica, verificamos que a estrutura em degraus da série da CET (85,2\% de repetição exata em $t{+}30$) determina o comportamento de modelos e métricas. O ajuste de perda L1 sobre o resíduo temporal com decaimento exponencial de meia-vida de 1 ano reduz o erro WAPE em até 13,2\% frente à persistência em $t{+}120$. Na previsão de transições (\emph{onset} e escalada), variáveis de vizinhos ampliam o PR-AUC em até 4,3\%, embora uma difusão linear simples não gere ganhos. Em trânsito ativo ($t_0 > 0$), quantis brutos já atingem cobertura próxima de 90\% em $t{+}30$ nos dois regimes climáticos. Por fim, episódios intransitáveis nos 38 corredores pareados vêm acompanhados de chuvas mais intensas e elevação desproporcional da lentidão em vias vizinhas, com meia-vida de recuperação entre 122 e 156 minutos após o pico.
+
+\bibliographystyle{plainnat}
+\bibliography{references}
+
+\end{document}

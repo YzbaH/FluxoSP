@@ -512,6 +512,71 @@ def fig08_mapa_corredores_sp() -> None:
     save_fig(fig, "fig_08_mapa_corredores_sp")
 
 
+def fig09_piloto_pesquisa() -> None:
+    hl = pd.read_csv(R4 / "piloto_meia_vida_choques.csv")
+    dv = pd.read_csv(R4 / "piloto_deriva_pesos.csv")
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(10.9, 4.15), layout=None)
+    fig.subplots_adjust(left=0.068, right=0.895, top=0.805, bottom=0.145, wspace=0.45)
+    add_title(fig, "Piloto: desvio de fila, meia-vida e deriva temporal", left=0.068)
+
+    style_axes(ax1, grid_axis="y")
+    ax1.axvline(0, color=MUTED, ls=":", lw=1.0, zorder=1)
+    ax1.axhline(0, color=LIGHT, lw=0.8, zorder=1)
+    ends = []
+    for key, col, lab in [("alagamento_transitavel", INK, "Transitável"), ("alagamento_intransitavel", ACCENT, "Intransitável")]:
+        s = hl[hl["choque"] == key].sort_values("offset_min")
+        t = s["offset_min"].to_numpy()
+        ec = s["excesso_mean"].to_numpy()
+        ev = s["excesso_viz_mean"].to_numpy()
+        dc = ec - ec[0]
+        dvz = ev - ev[0]
+        ax1.plot(t, dc, color=col, marker="o", lw=2.1, markersize=4.4, zorder=4)
+        ax1.plot(t, dvz, color=col, ls="--", lw=1.35, zorder=3)
+        ends.append((float(dc[-1]), lab, col, "bold"))
+        ends.append((float(dvz[-1]), "Vizinhos", col, "normal"))
+
+    ys = _spread_positions([e[0] for e in ends], min_gap=65.0)
+    for (_, txt, col, wt), y_pos in zip(ends, ys):
+        ax1.text(246, y_pos, txt, color=col, fontsize=7.9, fontweight=wt, va="center", ha="left", clip_on=False)
+
+    ax1.set_xticks([-60, 0, 60, 120, 180, 240])
+    ax1.set_xlim(-68, 244)
+    ax1.set_ylim(-140, 595)
+    ax1.set_xlabel("Minutos")
+    ax1.set_ylabel("Δ metros vs. −60 min")
+    ax1.set_title("Salto e recuperação (38 corredores)", loc="left", pad=8)
+
+    style_axes(ax2, grid_axis="y")
+    pers = {30: 0.2019, 60: 0.3862, 90: 0.5533, 120: 0.7080}
+    for peso, col, ls, lab, wt in [
+        ("uniforme", MUTED, "--", "Uniforme", "normal"),
+        ("decaimento_2a", INK, "-", "Meia-vida 2a", "normal"),
+        ("decaimento_1a", ACCENT, "-", "Meia-vida 1a", "bold"),
+    ]:
+        s = dv[dv["peso"] == peso].sort_values("horizonte")
+        hs = s["horizonte"].to_numpy()
+        rel = np.array([(w / pers[int(h)] - 1.0) * 100.0 for h, w in zip(hs, s["WAPE"])])
+        ax2.plot(hs, rel, color=col, ls=ls, marker="o", lw=2.2 if peso == "decaimento_1a" else 1.5, markersize=4.8)
+        y_end = float(rel[-1])
+        if peso == "decaimento_2a":
+            y_end += 0.12
+        elif peso == "decaimento_1a":
+            y_end -= 0.12
+        ax2.text(124, y_end, lab, color=col if col != MUTED else GRAY, fontsize=8.0, fontweight=wt, va="center", ha="left", clip_on=False)
+
+    ax2.axhline(0, color=LIGHT, ls=":", lw=1.0, zorder=1)
+    ax2.text(30, 0.35, "Persistência (0%)", fontsize=7.6, color=GRAY, ha="left", va="bottom")
+    ax2.set_xticks([30, 60, 90, 120])
+    ax2.set_xticklabels(["t+30", "t+60", "t+90", "t+120"])
+    ax2.set_xlim(24, 122)
+    ax2.set_ylim(-15.0, 2.0)
+    ax2.set_ylabel("Δ WAPE vs. persistência (%)")
+    ax2.set_title("Pesos temporais (LGBM Residual L1)", loc="left", pad=8)
+
+    save_fig(fig, "fig_09_piloto_pesquisa")
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     fig02_serie_e_escada()
@@ -521,7 +586,8 @@ def main() -> None:
     fig06_estudo_choques()
     fig07_chuva_faixas_onibus()
     fig08_mapa_corredores_sp()
-    print(f"\nTodas as 7 figuras minimalistas geradas em {OUT}")
+    fig09_piloto_pesquisa()
+    print(f"\nTodas as 8 figuras data-driven minimalistas geradas em {OUT}")
 
 
 if __name__ == "__main__":
