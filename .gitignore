@@ -29,6 +29,9 @@ paper/*.fls
 paper/*.out
 paper/*.toc
 paper/*.synctex.gz
+paper/*.nav
+paper/*.snm
+paper/*.vrb
 
 # Credenciais e pastas locais
 .env

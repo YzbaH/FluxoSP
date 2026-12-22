@@ -1,0 +1,233 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usetheme[progressbar=frametitle,numbering=fraction]{metropolis}
+\usefonttheme{default}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[portuguese]{babel}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+\graphicspath{{../reports/figures/paper/}}
+
+% Paleta minimalista alinhada as figuras (branco, grafite, coral)
+\definecolor{ink}{HTML}{1F2937}
+\definecolor{mutedgray}{HTML}{6B7280}
+\definecolor{accent}{HTML}{D95F43}
+\definecolor{softbg}{HTML}{FFFFFF}
+
+\setbeamercolor{background canvas}{bg=softbg}
+\setbeamercolor{normal text}{fg=ink,bg=softbg}
+\setbeamercolor{frametitle}{fg=ink,bg=softbg}
+\setbeamercolor{title}{fg=ink}
+\setbeamercolor{subtitle}{fg=mutedgray}
+\setbeamercolor{author}{fg=ink}
+\setbeamercolor{date}{fg=mutedgray}
+\setbeamercolor{alerted text}{fg=accent}
+\setbeamercolor{progress bar}{fg=accent,bg=black!10}
+\setbeamercolor{title separator}{fg=accent}
+\setbeamercolor{itemize item}{fg=accent}
+\setbeamercolor{itemize subitem}{fg=mutedgray}
+\setbeamercolor{page number in head/foot}{fg=mutedgray}
+
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamerfont{title}{size=\Large,series=\bfseries}
+\setbeamertemplate{blocks}[rounded][shadow=false]
+\setbeamertemplate{navigation symbols}{}
+
+\title{Previsão de congestionamento em séries operacionais discretizadas}
+\subtitle{FluxoSP: evidências de São Paulo (2019 a 2023)}
+\author{Miguel Absy (\texttt{@YzbaH}) \quad Marcos Akira Ogasawara (\texttt{@maogasa}) \quad Thiago Baisch (\texttt{@thiagobaisch})}
+\date{Projeto pessoal de aprendizado de máquina}
+
+\begin{document}
+
+\maketitle
+\note{[0:30] Apresentar o projeto FluxoSP e a pergunta central: prever congestionamento nos corredores de São Paulo usando dados públicos reais de 2019 a 2023. Transição: primeiro, o comportamento incomum da série da CET.}
+
+% ----------------------------------------------------------
+\begin{frame}{O problema: efeito ``escada'' na série da CET}
+  \centering
+  \includegraphics[width=0.90\linewidth,height=0.55\textheight,keepaspectratio]{fig_02_serie_e_escada.pdf}
+  \vspace{0.2em}
+  \small
+  \begin{itemize}
+    \setlength\itemsep{0.15em}
+    \item 90,5\% dos intervalos de 2023 têm registro zero; quando há lentidão ($t_0 > 0$), \alert{85,2\% repetem o valor exato} em $t{+}30$.
+    \item A perda L2 gera chutes positivos nos zeros, e a cobertura marginal do intervalo sobe para 98,5\% por acertar os zeros.
+  \end{itemize}
+  \note{[1:00] Mostrar por que um modelo comum perde para a persistência em séries operacionais em degraus. Destacar a queda da repetição exata de 85\% em t+30 para 54\% em t+120. Transição: como montamos o painel para testar H1, H2 e H3 sem vazamento.}
+\end{frame}
+
+% ----------------------------------------------------------
+\begin{frame}{Arquitetura e dados (2019 a 2023)}
+  \centering
+  \includegraphics[width=0.93\linewidth,height=0.60\textheight,keepaspectratio]{fig_01_arquitetura.png}
+
+  \vspace{0.25em}
+  \footnotesize
+  Painel causal com \textbf{5,26M linhas $\times$ 69 colunas} (60 corredores $\times$ 87.648 intervalos). Divisão cronológica: treino 2019 a 03/2022, validação 04 a 06/2022, calibração CQR 07 a 12/2022 (e anual 2022), teste 2023. 40 dias úteis zerados (23 comuns e 17 feriados) ficam fora do ajuste e do teste.
+  \note{[1:00] Passar pelas 4 colunas da esquerda para a direita: fontes abertas, painel causal sem vazamento (sem alagamento de 2026 do GeoSampa e sem year nos experimentos principais), modelos leves em CPU e avaliação. Transição: ver onde ficam esses 60 corredores no mapa.}
+\end{frame}
+
+% ----------------------------------------------------------
+\begin{frame}{Malha monitorada em São Paulo}
+  \centering
+  \includegraphics[width=0.90\linewidth,height=0.60\textheight,keepaspectratio]{fig_08_mapa_corredores_sp.pdf}
+  \vspace{0.2em}
+  \small
+  \begin{itemize}
+    \setlength\itemsep{0.15em}
+    \item Os 60 corredores (selecionados em 2019 a 2022) concentram \alert{90,9\% do volume de 2023}.
+    \item Grafo direcionado com 498 arestas de 1 salto e 1.628 de 2 saltos; 24 corredores têm faixa exclusiva ativa.
+  \end{itemize}
+  \note{[0:45] Apontar os grandes eixos (Tietê, Pinheiros, 23 de Maio, Radial Leste) e a diferença espacial entre marginais e corredores com faixa de ônibus. Transição: resumir as hipóteses testadas e a metodologia.}
+\end{frame}
+
+% ----------------------------------------------------------
+\begin{frame}{Hipóteses e metodologia}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.48\textwidth}
+      \textbf{\textcolor{accent}{Hipóteses testadas (teste em 2023)}}
+      \vspace{0.25em}
+      \footnotesize
+      \begin{itemize}
+        \setlength\itemsep{0.45em}
+        \item \textbf{H1 (nível):} histórico recente e choques superam baselines simples (sazonal e persistência) em $t{+}30$ a $t{+}120$.
+        \item \textbf{H2 (grafo):} vizinhos direcionados melhoram a previsão de nível e de eventos (\textit{onset} e escalada de $+1$ km).
+        \item \textbf{H3 (incerteza):} CQR calibrada por regime mantém cobertura de 90\% (faixa 88\% a 92\%) em tempo seco e chuva forte.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{Metodologia}
+      \vspace{0.25em}
+      \footnotesize
+      \begin{itemize}
+        \setlength\itemsep{0.4em}
+        \item \textbf{Recorte ativo:} dias úteis, 6h às 20h, sem os 40 dias zerados (\texttt{meta\_is\_cet\_outage\_day}) e sem \texttt{year}.
+        \item \textbf{Divisão causal:} treino 2019 a 03/2022, validação 04 a 06/2022, calibração CQR 07 a 12/2022 (e anual 2022), teste 2023.
+        \item \textbf{Modelos:} sazonal, persistência, LightGBM (L2, L1, Residual L1, 2 etapas, pesos exponenciais), \texttt{Graph-VAR} e CQR ($t_0 > 0$).
+        \item \textbf{Choques:} excesso vs.\ média (corredor, dia, hora, COVID), 38 corredores pareados e meia-vida até $+240$ min.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \note{[0:45] Explicar as três hipóteses em linguagem direta antes dos gráficos: H1 pergunta se modelos superam persistência e sazonal; H2 pergunta se o grafo de vizinhos ajuda; H3 avalia se os intervalos de confiança seguram 90\% mesmo na chuva. Na direita, resumir o recorte ativo, a divisão cronológica sem vazamento, as famílias de modelos e o desenho do estudo de choques. Transição: resultados de H1.}
+\end{frame}
+
+% ----------------------------------------------------------
+\begin{frame}{H1: regressão corrigida supera a persistência}
+  \centering
+  \includegraphics[width=0.92\linewidth,height=0.56\textheight,keepaspectratio]{fig_03_h1_regressao_horizontes.pdf}
+  \vspace{0.2em}
+  \small
+  \begin{itemize}
+    \setlength\itemsep{0.15em}
+    \item Trocar perda L2 por L1 reduz o WAPE em 36\% a 40\%; o \alert{LGBM Residual L1} vence a persistência de $t{+}60$ ($-3{,}0\%$) a $t{+}120$ ($-11{,}4\%$).
+    \item Com peso exponencial de meia-vida de 1 ano, o ganho chega a \alert{$-4{,}7\%$ ($t{+}60$), $-8{,}1\%$ ($t{+}90$) e $-13{,}2\%$ ($t{+}120$)}.
+  \end{itemize}
+  \note{[1:00] Explicar que em t+30 o residual praticamente empata (0,2016 com peso de 2 anos contra 0,2019 da persistência). Ressaltar que o ganho vem sobretudo de histórico recente, calendário, perda L1 e formulação residual. Transição: e os corredores vizinhos?}
+\end{frame}
+
+% ----------------------------------------------------------
+\begin{frame}{H2: vizinhos ajudam em eventos, não no nível linear}
+  \centering
+  \includegraphics[width=0.90\linewidth,height=0.55\textheight,keepaspectratio]{fig_04_h2_eventos_grafo.pdf}
+  \vspace{0.2em}
+  \small
+  \begin{itemize}
+    \setlength\itemsep{0.15em}
+    \item O \texttt{Graph-VAR} linear (1 e 2 saltos) empata com o \texttt{AR-Linear} sem grafo e não supera a persistência.
+    \item Em eventos de $t{+}120$, vizinhos elevam o PR-AUC em \alert{$+2{,}5\%$ (onset, com cidade)} e \alert{$+4{,}3\%$ (escalada +1 km, sem cidade)}. Em $t{+}30$, onset sem cidade cai de 0,175 para 0,170.
+  \end{itemize}
+  \note{[1:00] Mostrar o dumbbell plot: o ganho do grafo cresce com o horizonte. Na direita, calendário, estáticas e histórico próprio dominam; vizinhos entram com 6,8\% e choques raros ficam abaixo de 1,5\%. Transição: passar para incerteza (H3).}
+\end{frame}
+
+% ----------------------------------------------------------
+\begin{frame}{H3: intervalos de 90\% em trânsito ativo ($t_0 > 0$)}
+  \centering
+  \includegraphics[width=0.90\linewidth,height=0.55\textheight,keepaspectratio]{fig_05_h3_cqr_regimes.pdf}
+  \vspace{0.2em}
+  \small
+  \begin{itemize}
+    \setlength\itemsep{0.15em}
+    \item Removendo os zeros, quantis brutos já atingem \alert{89,7\% (seco) e 90,0\% (chuva forte)} em $t{+}30$ com calibração anual em 2022.
+    \item A banda alarga sozinha na chuva (2,28 para 2,54 km em $t{+}30$; 3,23 para 3,81 km em $t{+}60$), onde sobra sobrecobertura (94,7\% a 95,1\%, $\hat{q} = 0$).
+  \end{itemize}
+  \note{[0:50] Explicar que o salto de +3,1 p.p. em t+30 com qhat de apenas 4,9 m vem da massa pontual do efeito escada. Em t+30, H3 é atendida parcialmente sem ganho extra da calibração separada por regime. Transição: olhar o impacto real dos choques urbanos.}
+\end{frame}
+
+% ----------------------------------------------------------
+\begin{frame}{Choques urbanos: alagamentos e sinistros}
+  \centering
+  \includegraphics[width=0.92\linewidth,height=0.56\textheight,keepaspectratio]{fig_06_estudo_choques.pdf}
+  \vspace{0.2em}
+  \small
+  \begin{itemize}
+    \setlength\itemsep{0.15em}
+    \item Nos 38 corredores pareados, alagamentos transitáveis chegam a \alert{+1.006 m} ($+60$ min) e intransitáveis a \alert{+627 m} ($+90$ min).
+    \item Entre 0 e $+120$ min, sinistros com vítima ficam em $+51$ a $+64$ m acima do normal, contra $+23$ a $+36$ m em notificações sem vítima.
+  \end{itemize}
+  \note{[0:50] Destacar que mesmo nos mesmos 38 corredores, o episódio transitável já começa mais alto uma hora antes (+475 m contra +186 m). Transição: por que isso acontece? Ver o salto líquido e a meia-vida no próximo slide.}
+\end{frame}
+
+% ----------------------------------------------------------
+\begin{frame}{Desvio de fila, meia-vida e deriva temporal}
+  \centering
+  \includegraphics[width=0.92\linewidth,height=0.50\textheight,keepaspectratio]{fig_09_piloto_pesquisa.pdf}
+  \vspace{0.2em}
+  \small
+  \begin{itemize}
+    \setlength\itemsep{0.15em}
+    \item Alagamentos intransitáveis ocorrem sob chuva 72\% mais forte (10,96 vs. 6,39 mm/h); a razão vizinhos/corredor salta de \alert{0,04 para 0,57} ($+120$ min), com salto líquido dos vizinhos acima do corredor entre $+180$ e $+240$ min.
+    \item Meia-vida após o pico: 156 min (transitável), 122 min (intransitável) e $>210$ min (sinistros). À direita, peso exponencial de 1 ano melhora o WAPE de $t{+}60$ a $t{+}120$.
+  \end{itemize}
+  \note{[1:00] Conectar os dois gráficos: no esquerdo, o comportamento dos vizinhos em casos intransitáveis é compatível com desvio de tráfego; no direito, dar mais peso a dados recentes corrige a deriva do Monitrans. Transição: efeito da chuva nas faixas de ônibus e limitações.}
+\end{frame}
+
+% ----------------------------------------------------------
+\begin{frame}{Chuva forte por tipo de corredor e limitações}
+  \begin{columns}[T,totalwidth=\textwidth]
+    \begin{column}{0.61\textwidth}
+      \centering
+      \includegraphics[width=\linewidth]{fig_07_chuva_faixas_onibus.pdf}
+      \vspace{0.3em}
+      \footnotesize
+      Ponderando pelo número real de observações ($n$), a densidade sobe \alert{+29,2\%} sem faixa exclusiva (31,3 para 40,4 m/km) e \alert{+23,6\%} com faixa ativa (22,3 para 27,5 m/km).
+    \end{column}
+    \begin{column}{0.36\textwidth}
+      \small
+      \textbf{Principais limitações}
+      \vspace{0.4em}
+      \begin{itemize}
+        \item Tráfego geral difere de velocidade de ônibus.
+        \item Monitrans encerrou em dez/2023 e teve deriva (76,5\% para 85,0\% de repetição).
+        \item Quebra COVID em 2020 e 2021.
+        \item Choques são associativos: chuva forte, causalidade reversa em sinistros e perfis viários distintos.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \note{[0:50] Ressaltar por que ponderar por n importa (a média simples inverteria a diferença para +35\% vs +51\%). Passar pelas limitações de forma direta. Transição: fechamento.}
+\end{frame}
+
+% ----------------------------------------------------------
+\begin{frame}{Conclusão}
+  \vspace{0.2em}
+  \small
+  \begin{itemize}
+    \setlength\itemsep{0.5em}
+    \item \textbf{Efeito ``escada'':} 85,2\% de repetição exata em $t{+}30$ exige perda L1, alvo residual e avaliação condicional ao trânsito ativo.
+    \item \textbf{H1 confirmada ($t{+}60$ a $t{+}120$):} \texttt{LGBM Residual L1} com decaimento de 1 ano reduz o WAPE frente à persistência em até \alert{13,2\%}.
+    \item \textbf{H2 parcial:} vizinhos melhoram a detecção de eventos em $t{+}120$ ($+2{,}5\%$ a $+4{,}3\%$ em PR-AUC), mas não ajudam na difusão linear.
+    \item \textbf{H3 parcial em $t{+}30$:} quantis brutos já acertam 89,7\% a 90,8\% em $t_0 > 0$ e alargam automaticamente na chuva.
+    \item \textbf{Choques:} alagamentos intransitáveis elevam a razão vizinhos/corredor de 0,04 para 0,57, com meia-vida de 122 a 156 min após o pico.
+  \end{itemize}
+  \vspace{1.0em}
+  \centering
+  \small\color{mutedgray}Código, notebooks, tabelas e relatório completo: \texttt{github.com/YzbaH/FluxoSP}
+  \note{[0:30] Recapitular os 4 achados principais e abrir para perguntas.}
+\end{frame}
+
+\end{document}
