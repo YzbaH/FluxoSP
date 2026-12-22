@@ -18,7 +18,7 @@ code("""import numpy as np, pandas as pd, matplotlib.pyplot as plt, seaborn as s
 from pathlib import Path
 from src.utils.metrics import wape, recall_at_top_k
 sns.set_theme(style='whitegrid'); plt.rcParams['figure.dpi'] = 110
-R = Path('../reports/step3'); FIG = Path('../reports/figures'); FIG.mkdir(parents=True, exist_ok=True)
+R = Path('../reports/step3'); FIG = Path('../reports/figures/notebooks'); FIG.mkdir(parents=True, exist_ok=True)
 def save(n): plt.tight_layout(); plt.savefig(FIG/f'{n}.png', dpi=130); plt.show()
 P = {h: pd.read_parquet(R/f'preds_t{h}.parquet') for h in (30, 60)}
 T = {h: d[(d.conjunto=='teste') & ~d.meta_is_cet_outage_day.astype(bool)].copy() for h, d in P.items()}
